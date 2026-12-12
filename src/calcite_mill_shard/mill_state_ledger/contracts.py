@@ -17,6 +17,13 @@ class VersionNotFoundError(LookupError):
     """Raised when a requested rollback version does not exist or is inactive."""
 
 
+CORRECTION_RECOMPUTED = "RECOMPUTED"
+CORRECTION_VERIFIED_ABSENT = "VERIFIED_ABSENT"
+CORRECTION_VERIFIED_ALREADY_RETRACTED = "VERIFIED_ALREADY_RETRACTED"
+CORRECTION_SKIPPED_INACTIVE = "SKIPPED_INACTIVE"
+CORRECTION_SKIPPED_NO_EVIDENCE = "SKIPPED_NO_EVIDENCE"
+
+
 @dataclass(frozen=True)
 class MillVersionRecord:
     """Versioned checkpoint of D97 model weights and scaling anchors."""
@@ -60,6 +67,43 @@ class RetractedChannelRecord:
 
 
 @dataclass(frozen=True)
+class RunFoldEvidence:
+    """Exact two-level shard evidence retained for one booked classifier run.
+
+    Storing Level-1 moment summaries (not raw telemetry) lets a later channel
+    retraction recompute the run's fold exactly without retaining payloads or
+    mutating model calibration.
+    """
+
+    batch_key: str
+    shard_evidence_json: str
+    applied_retractions: tuple[str, ...]
+    created_at_ms: int
+
+
+@dataclass(frozen=True)
+class CorrectionRecord:
+    """Persisted correction audit row linked to its triggering retraction."""
+
+    correction_id: int
+    retraction_id: int
+    batch_key: str
+    wheel_ch: str
+    channel_present: bool
+    action: str
+    basis: str
+    previous_digest: str
+    corrected_digest: str
+    previous_d97_mean: str
+    corrected_d97_mean: str
+    previous_status: str
+    new_status: str
+    applied_version: int
+    created_at_ms: int
+    summary_json: str = ""
+
+
+@dataclass(frozen=True)
 class CommitBatchOutcome:
     """Outcome of a transactional batch commit or idempotent replay."""
 
@@ -85,7 +129,7 @@ class RollbackOutcome:
 
 @dataclass(frozen=True)
 class LedgerSnapshot:
-    """Observable snapshot of active version, epoch, runs, and retractions."""
+    """Observable snapshot of active version, epoch, runs, retractions, and corrections."""
 
     active_version: int
     current_epoch: int
@@ -93,3 +137,4 @@ class LedgerSnapshot:
     versions: tuple[MillVersionRecord, ...]
     runs: tuple[ClassifierRunRecord, ...]
     retractions: tuple[RetractedChannelRecord, ...]
+    corrections: tuple[CorrectionRecord, ...] = ()

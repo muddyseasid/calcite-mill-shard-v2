@@ -6,6 +6,7 @@ from collections.abc import Iterable, Sequence
 from decimal import Decimal, ROUND_HALF_EVEN, localcontext
 import hashlib
 import json
+from typing import Any
 
 from calcite_mill_shard.classifier_intake.contracts import (
     MillTelemetryFrame,
@@ -46,6 +47,78 @@ def _compensated_decimal_sum(values: Sequence[Decimal]) -> Decimal:
 
 def _empty_moment(metric_name: str) -> MetricMomentState:
     return MetricMomentState(metric_name, 0, ZERO, ZERO, ZERO, ZERO, ZERO, ZERO, ZERO)
+
+
+def _moment_to_obj(state: MetricMomentState) -> dict[str, Any]:
+    return {
+        "metric_name": state.metric_name,
+        "count": state.count,
+        "min_val": str(state.min_val),
+        "max_val": str(state.max_val),
+        "anchor": str(state.anchor),
+        "sum_delta": str(state.sum_delta),
+        "sum_sq_delta": str(state.sum_sq_delta),
+        "mean": str(state.mean),
+        "variance": str(state.variance),
+    }
+
+
+def _moment_from_obj(obj: dict[str, Any]) -> MetricMomentState:
+    return MetricMomentState(
+        str(obj["metric_name"]), int(obj["count"]), Decimal(obj["min_val"]),
+        Decimal(obj["max_val"]), Decimal(obj["anchor"]), Decimal(obj["sum_delta"]),
+        Decimal(obj["sum_sq_delta"]), Decimal(obj["mean"]), Decimal(obj["variance"]),
+    )
+
+
+def dump_shard_summaries(shards: Sequence[ShardFoldSummary]) -> str:
+    """Serialize Level-1 shard summaries into exact, replayable Decimal evidence."""
+    payload = [
+        {
+            "shard_id": shard.shard_id,
+            "sample_count": shard.sample_count,
+            "moments": {m: _moment_to_obj(shard.moments[m]) for m in FOLD_METRICS},
+            "channel_summaries": {
+                ch: {
+                    "wheel_ch": cs.wheel_ch,
+                    "sample_count": cs.sample_count,
+                    "moments": {m: _moment_to_obj(cs.moments[m]) for m in FOLD_METRICS},
+                    "canonical_keys": [list(k) for k in cs.canonical_keys],
+                    "channel_digest": cs.channel_digest,
+                }
+                for ch, cs in shard.channel_summaries.items()
+            },
+            "shard_digest": shard.shard_digest,
+        }
+        for shard in shards
+    ]
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def load_shard_summaries(raw_json: str) -> tuple[ShardFoldSummary, ...]:
+    """Rebuild Level-1 shard summaries previously produced by dump_shard_summaries."""
+    shards: list[ShardFoldSummary] = []
+    for obj in json.loads(raw_json):
+        channel_summaries = {
+            str(ch): ChannelFoldSummary(
+                wheel_ch=str(cs["wheel_ch"]),
+                sample_count=int(cs["sample_count"]),
+                moments={m: _moment_from_obj(cs["moments"][m]) for m in FOLD_METRICS},
+                canonical_keys=tuple((str(k[0]), str(k[1]), int(k[2])) for k in cs["canonical_keys"]),
+                channel_digest=str(cs["channel_digest"]),
+            )
+            for ch, cs in obj["channel_summaries"].items()
+        }
+        shards.append(
+            ShardFoldSummary(
+                shard_id=int(obj["shard_id"]),
+                sample_count=int(obj["sample_count"]),
+                moments={m: _moment_from_obj(obj["moments"][m]) for m in FOLD_METRICS},
+                channel_summaries=channel_summaries,
+                shard_digest=str(obj["shard_digest"]),
+            )
+        )
+    return tuple(shards)
 
 
 class GrinderShardFoldService:

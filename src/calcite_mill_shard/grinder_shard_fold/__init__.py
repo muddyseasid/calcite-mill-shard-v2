@@ -7,7 +7,11 @@ from calcite_mill_shard.grinder_shard_fold.contracts import (
     MetricMomentState,
     ShardFoldSummary,
 )
-from calcite_mill_shard.grinder_shard_fold.service import GrinderShardFoldService
+from calcite_mill_shard.grinder_shard_fold.service import (
+    GrinderShardFoldService,
+    dump_shard_summaries,
+    load_shard_summaries,
+)
 
 __all__ = [
     "ChannelFoldSummary",
@@ -16,4 +20,6 @@ __all__ = [
     "GrinderShardFoldService",
     "MetricMomentState",
     "ShardFoldSummary",
+    "dump_shard_summaries",
+    "load_shard_summaries",
 ]

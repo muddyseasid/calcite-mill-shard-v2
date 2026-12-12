@@ -37,6 +37,15 @@ Standardization anchors each feature channel at `(min_val + max_val) / 2` in 34-
 ### 3.3 Two-Level Compensated Shard Fold
 Level-1 shard reduction computes per-channel anchored first and second moments via compensated 34-digit `Decimal` accumulation. Level-2 merging re-anchors each shard summary onto the global midrange `(global_min + global_max) / 2` via exact parallel shift identities and merges channels in sorted key order. Published summaries are quantized to 12 decimal places, producing bit-for-bit identical digests across single-item, micro-batch, full-batch, shuffled, sharded, and padded execution. Late channel retractions drop the retracted channel's summary and re-merge remaining active channels without residual drift.
 
+### 3.3.1 Standing Retractions and Booked-Run Correction
+A retraction is a standing ledger fact scoped to a wheel channel, not a one-off edit of the newest batch. On retraction of channel `C`:
+
+1. Every subsequently submitted batch folds with `C` excluded, so a coarse-particle sensor fault cannot keep biasing later particle-size estimates.
+2. Every still-`ACTIVE` booked run is examined against the two-level shard evidence stored at commit time. If `C` was present, the run's fold is recomputed exactly by omitting `C`; if `C` was already absent, the booked value is verified exact; if the run was rolled back or lacks evidence, the decision is audited without rewriting the value.
+3. The retraction, all correction rows, and all corrected `classifier_runs.summary_json` values commit in one `BEGIN IMMEDIATE` transaction.
+
+The correction pass touches only run summaries. Weights, normalization anchors, drift baseline, and step count are left untouched, so correcting booked history never churns model calibration or spawns versions. Each correction records a `basis`, so the question "which old batches must be corrected, and why" is answerable from the ledger alone. Because a replay reads the current booked summary, an out-of-order retry of an old batch reproduces its post-correction value rather than the pre-retraction receipt.
+
 ### 3.4 Micro-Batch Gradient Accumulation and Version Fencing
 Per-sample D97 squared-error gradients are computed against fixed physical reference units and accumulated across micro-batches in 34-digit compensated `Decimal` arithmetic. At commit time, the average gradient is L2-clipped and applied with inverse-sqrt step decay `base_lr / sqrt(1 + step_count)`. Every stage and commit call verifies `active_version`, rejecting stale callers.
 
@@ -51,6 +60,7 @@ Per-channel agglomeration drift is evaluated against the active D97 baseline. Ch
 - Reusing an existing `batch_key` with a differing `payload_hash` raises `IdempotencyConflictError` (HTTP 409).
 - Rolling back to `target_version` marks newer `mill_versions` and `classifier_runs` as `ROLLED_BACK`, increments the ledger epoch monotonically, and returns restored weights and step counts.
 - `CalciteMillPipeline.rollback_version` atomically invokes `reset_for_version` on `micron_span_norm`, `rollback_to_version` (discarding pending staged micro-batches) on `powder_grad_accum`, and `reset_to_version` on `agglom_drift_fence`.
+- Rollback restores calibration only. `retracted_channels`, `run_fold_evidence`, and `run_corrections` are not version-scoped and are never rolled back, so a rollback to a version predating a retraction cannot resurrect the retracted channel or its pre-correction value.
 
 ## 5. Phase-2 Evolution Hooks
 

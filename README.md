@@ -49,7 +49,7 @@ The package under `src/calcite_mill_shard/` is organized into seven physically i
 | `grinder_shard_fold` | Performs two-level canonical sorted-key compensated `Decimal(prec=34)` reductions that yield identical digests across single-item, micro-batch, full-batch, shuffled, sharded, and padded execution, plus late channel retraction. |
 | `powder_grad_accum` | Accumulates micro-batch D97 prediction gradients with inverse-sqrt step decay, L2 norm clipping, strict version fencing, and atomic staged-buffer discard on rollback. |
 | `agglom_drift_fence` | Tracks cross-batch powder agglomeration drift, computes shift-stabilized channel probability weights, quarantines anomalous outlier wheels, and enforces classifier-version fencing. |
-| `mill_state_ledger` | Persists `mill_versions`, `classifier_runs`, and `retracted_channels` in SQLite WAL using `BEGIN IMMEDIATE`, optimistic epoch checks, idempotent batch replay/conflict detection, and atomic rollback. |
+| `mill_state_ledger` | Persists `mill_versions`, `classifier_runs`, `retracted_channels`, `run_fold_evidence`, and `run_corrections` in SQLite WAL using `BEGIN IMMEDIATE`, optimistic epoch checks, idempotent batch replay/conflict detection, exact booked-run correction, and atomic rollback. |
 | `powder_parity_bench` | Provides the six-mode equivalence harness, fault-replay verification suite, and `tracemalloc` benchmark probe. |
 
 Top-level orchestration lives in `pipeline.py`, HTTP routing in `http_api.py`, and CLI parsing in `cli.py`. Detailed design notes and interface specifications are available in `docs/DESIGN.md` and `docs/SPEC.md`.
@@ -63,7 +63,7 @@ Top-level orchestration lives in `pipeline.py`, HTTP routing in `http_api.py`, a
 | `POST` | `/api/v1/mill/batches` | Submit a classifier telemetry batch (`batch_key`, `frames`, `cutoff_ts_ms`, optional `expected_epoch`, `retracted_channels`). |
 | `GET` | `/api/v1/mill/ledger` | Inspect active checkpoint weights, module fence versions, runs, and retractions. |
 | `POST` | `/api/v1/mill/rollback` | Roll back the ledger to `target_version` and atomically reset scaling, gradient, and drift modules. |
-| `POST` | `/api/v1/mill/retractions` | Record a late wheel-channel retraction and recompute active fold statistics. |
+| `POST` | `/api/v1/mill/retractions` | Record a standing wheel-channel retraction, correct every affected booked run exactly, and return the correction audit. |
 | `POST` | `/api/v1/mill/parity` | Trigger a six-mode equivalence verification over deterministic synthetic telemetry. |
 
 ## Configuration and Phase-2 Roadmap
